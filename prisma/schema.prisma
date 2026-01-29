@@ -1,0 +1,544 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+//////////////////////////////////////////////////////////
+// ENUMS
+//////////////////////////////////////////////////////////
+
+enum UserRole {
+  ADMIN
+  FREELANCER
+  CLIENT
+  SERVICE_PROVIDER
+}
+
+enum AuthProvider {
+  GOOGLE
+  EMAIL
+  GITHUB
+}
+
+enum TokenType {
+  ACCESS
+  REFRESH
+  PASSWORD_RESET
+  EMAIL_VERIFY
+}
+
+enum ClientType {
+  INDIVIDUAL
+  COMPANY
+}
+
+enum GigMode {
+  REMOTE
+  ONSITE
+}
+
+enum JobType {
+  FREELANCE
+  SERVICE_BOOKING
+}
+
+enum PaymentType {
+  FIXED
+  HOURLY
+  MONTHLY
+}
+
+enum JobStatus {
+  DRAFT
+  PUBLISHED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ProposalStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum BookingStatus {
+  REQUESTED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum EscrowStatus {
+  HOLD
+  RELEASED
+  REFUNDED
+  DISPUTED
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+}
+
+//////////////////////////////////////////////////////////
+// USER
+//////////////////////////////////////////////////////////
+
+model User {
+  id        String   @id @default(uuid())
+  firstName String
+  lastName  String
+  email     String?  @unique
+  phone     String?  @unique
+  password  String?
+
+  role UserRole @default(FREELANCER)
+  emailVerified Boolean @default(false)
+  avatarUrl String?
+
+  profile UserProfile?
+  company Company?
+
+  oauthAccounts OAuthAccount[]
+  sessions Session[]
+  tokens Token[]
+  auditLogs AuthAuditLog[]
+  devices Device[]
+
+  jobsPosted Job[] @relation("JobPosters")
+  proposals Proposal[]
+  contractsAsFreelancer JobContract[] @relation("FreelancerContracts")
+  contractsAsClient JobContract[] @relation("ClientContracts")
+
+  servicesProvided Service[] @relation("ServiceProvider")
+  bookings ServiceBooking[]
+
+  wallet Wallet?
+  reviewsGiven Review[] @relation("ReviewsGiven")
+  reviewsReceived Review[] @relation("ReviewsReceived")
+
+  conversations ConversationParticipant[]
+  messages Message[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+}
+
+//////////////////////////////////////////////////////////
+// USER PROFILE (FREELANCER + CLIENT HYBRID)
+//////////////////////////////////////////////////////////
+
+model UserProfile {
+  id String @id @default(uuid())
+  userId String @unique
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  bio String?
+  headline String?
+
+  // FREELANCER ONLY
+  experienceYears Int?
+  hourlyRate Decimal? @db.Decimal(10,2)
+
+  // CLIENT ONLY
+  clientType ClientType?
+
+  // LOCATION
+  stateId String?
+  cityId  String?
+
+  isVerified Boolean @default(false)
+
+  skills UserSkill[]
+
+  state State? @relation(fields: [stateId], references: [id])
+  city  City?  @relation(fields: [cityId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+//////////////////////////////////////////////////////////
+// AUTH SYSTEM
+//////////////////////////////////////////////////////////
+
+model OAuthAccount {
+  id String @id @default(uuid())
+  userId String
+  provider AuthProvider
+  providerAccountId String
+  accessToken String?
+  refreshToken String?
+  expiresAt Int?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id String @id @default(uuid())
+  userId String
+  refreshToken String @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  isActive Boolean @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+}
+
+model Token {
+  id String @id @default(uuid())
+  userId String
+  token String @unique
+  type TokenType
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  usedAt DateTime?
+}
+
+model AuthAuditLog {
+  id String @id @default(uuid())
+  userId String?
+  event String
+  ipAddress String?
+  userAgent String?
+  metadata Json?
+
+  user User? @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Device {
+  id String @id @default(uuid())
+  userId String
+  fingerprint String
+  lastUsedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprint])
+}
+
+//////////////////////////////////////////////////////////
+// LOCATION
+//////////////////////////////////////////////////////////
+
+model State {
+  id String @id @default(uuid())
+  name String @unique
+  cities City[]
+  userProfiles UserProfile[]
+}
+
+model City {
+  id String @id @default(uuid())
+  name String
+  stateId String
+
+  state State @relation(fields: [stateId], references: [id])
+  userProfiles UserProfile[]
+}
+
+//////////////////////////////////////////////////////////
+// COMPANY
+//////////////////////////////////////////////////////////
+
+model Company {
+  id String @id @default(uuid())
+  name String
+  slug String @unique
+  logoUrl String?
+  website String?
+  description String?
+
+  ownerId String @unique
+  owner User @relation(fields: [ownerId], references: [id])
+
+  jobs Job[]
+  createdAt DateTime @default(now())
+}
+
+//////////////////////////////////////////////////////////
+// SKILLS
+//////////////////////////////////////////////////////////
+
+model Skill {
+  id String @id @default(uuid())
+  name String @unique
+  users UserSkill[]
+  jobs JobSkill[]
+}
+
+model UserSkill {
+  id String @id @default(uuid())
+  userId String
+  skillId String
+
+  user UserProfile @relation(fields: [userId], references: [id])
+  skill Skill @relation(fields: [skillId], references: [id])
+
+  @@unique([userId, skillId])
+}
+
+//////////////////////////////////////////////////////////
+// CATEGORY
+//////////////////////////////////////////////////////////
+
+model Category {
+  id String @id @default(uuid())
+  name String
+  slug String @unique
+  jobs Job[]
+  services Service[]
+}
+
+//////////////////////////////////////////////////////////
+// JOB SYSTEM (UPWORK)
+//////////////////////////////////////////////////////////
+
+model Job {
+  id String @id @default(uuid())
+  title String
+  slug String
+  jobType JobType
+  mode GigMode
+
+  postedById String
+  postedBy User @relation("JobPosters", fields: [postedById], references: [id])
+
+  companyId String?
+  company Company? @relation(fields: [companyId], references: [id])
+
+  categoryId String
+  category Category @relation(fields: [categoryId], references: [id])
+
+  paymentType PaymentType
+  budgetMin Decimal? @db.Decimal(10,2)
+  budgetMax Decimal? @db.Decimal(10,2)
+
+  description String?
+  responsibilities String[] @default([])
+  requirements String[] @default([])
+  deliverables String[] @default([])
+
+  status JobStatus @default(PUBLISHED)
+
+  proposals Proposal[]
+  contract JobContract?
+  milestones Milestone[]
+  skills JobSkill[]
+
+  views Int @default(0)
+  applicationsCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([slug, postedById])
+}
+
+model JobSkill {
+  id String @id @default(uuid())
+  jobId String
+  skillId String
+
+  job Job @relation(fields: [jobId], references: [id])
+  skill Skill @relation(fields: [skillId], references: [id])
+
+  @@unique([jobId, skillId])
+}
+
+model Proposal {
+  id String @id @default(uuid())
+  jobId String
+  freelancerId String
+
+  job Job @relation(fields: [jobId], references: [id])
+  freelancer User @relation(fields: [freelancerId], references: [id])
+
+  bidAmount Decimal @db.Decimal(10,2)
+  coverLetter String?
+  status ProposalStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, freelancerId])
+}
+
+model JobContract {
+  id String @id @default(uuid())
+  jobId String @unique
+  freelancerId String
+  clientId String
+  status JobStatus @default(ASSIGNED)
+
+  job Job @relation(fields: [jobId], references: [id])
+  freelancer User @relation("FreelancerContracts", fields: [freelancerId], references: [id])
+  client User @relation("ClientContracts", fields: [clientId], references: [id])
+}
+
+model Milestone {
+  id String @id @default(uuid())
+  jobId String
+  title String
+  amount Decimal @db.Decimal(10,2)
+  dueDate DateTime?
+
+  job Job @relation(fields: [jobId], references: [id])
+  escrow Escrow?
+}
+
+model Escrow {
+  id String @id @default(uuid())
+  milestoneId String @unique
+  amount Decimal @db.Decimal(10,2)
+  status EscrowStatus @default(HOLD)
+
+  milestone Milestone @relation(fields: [milestoneId], references: [id])
+}
+
+//////////////////////////////////////////////////////////
+// SERVICES (FIVERR)
+//////////////////////////////////////////////////////////
+
+model Service {
+  id String @id @default(uuid())
+  title String
+  description String?
+  price Decimal @db.Decimal(10,2)
+
+  providerId String
+  provider User @relation("ServiceProvider", fields: [providerId], references: [id])
+
+  categoryId String
+  category Category @relation(fields: [categoryId], references: [id])
+
+  bookings ServiceBooking[]
+  packages ServicePackage[]
+}
+
+model ServicePackage {
+  id String @id @default(uuid())
+  serviceId String
+  name String
+  price Decimal @db.Decimal(10,2)
+  deliveryDays Int
+
+  service Service @relation(fields: [serviceId], references: [id])
+}
+
+model ServiceBooking {
+  id String @id @default(uuid())
+  serviceId String
+  clientId String
+  scheduledAt DateTime
+  status BookingStatus @default(REQUESTED)
+
+  service Service @relation(fields: [serviceId], references: [id])
+  client User @relation(fields: [clientId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+//////////////////////////////////////////////////////////
+// WALLET
+//////////////////////////////////////////////////////////
+
+model Wallet {
+  id String @id @default(uuid())
+  userId String @unique
+  balance Decimal @db.Decimal(12,2) @default(0)
+  currency String @default("INR")
+
+  user User @relation(fields: [userId], references: [id])
+  transactions Transaction[]
+}
+
+model Transaction {
+  id String @id @default(uuid())
+  walletId String
+  amount Decimal @db.Decimal(10,2)
+  type TransactionType
+  description String?
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+//////////////////////////////////////////////////////////
+// REVIEWS
+//////////////////////////////////////////////////////////
+
+model Review {
+  id String @id @default(uuid())
+  reviewerId String
+  targetUserId String
+  jobId String?
+  serviceBookingId String?
+  rating Int
+  comment String?
+
+  reviewer User @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+  targetUser User @relation("ReviewsReceived", fields: [targetUserId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+//////////////////////////////////////////////////////////
+// CHAT SYSTEM
+//////////////////////////////////////////////////////////
+
+model Conversation {
+  id String @id @default(uuid())
+  jobId String?
+  createdAt DateTime @default(now())
+
+  participants ConversationParticipant[]
+  messages Message[]
+}
+
+model ConversationParticipant {
+  id String @id @default(uuid())
+  conversationId String
+  userId String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+}
+
+model Message {
+  id String @id @default(uuid())
+  conversationId String
+  senderId String
+  content String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  sender User @relation(fields: [senderId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+
+// npx prisma migrate dev --name migrate_production
+// npx prisma generate
